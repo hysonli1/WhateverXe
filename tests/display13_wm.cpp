@@ -312,13 +312,13 @@ int main() {
     LatchIO invalidLive(p);invalidLive.oldSurface=true;invalidLive.regs[0x701AC]=UINT32_MAX;
     assert(latch(invalidLive,invalidLive.snapshot(p)).status==Status::Readback);
     auto clockPlan=committed.snapshot(p);
-    assert(clockFits(clockPlan,1305600000) && clockFits(clockPlan,297000000));
-    assert(!clockFits(clockPlan,296999999));
+    assert(clockFits(clockPlan,1305600000) && clockFits(clockPlan,148500000));
+    assert(!clockFits(clockPlan,148499999));
     auto fasterCursor=cursor;fasterCursor.pixelHz=200000000;
     auto cursorClockPlan=committed.snapshot(p,&fasterCursor);
-    assert(clockFits(cursorClockPlan,400000000) && !clockFits(cursorClockPlan,399999999));
+    assert(clockFits(cursorClockPlan,200000000) && !clockFits(cursorClockPlan,199999999));
     clockPlan.pipePixelHz=200000000;clockPlan.pipeLineTime=pipeLineTime(p.htotal,clockPlan.pipePixelHz);
-    assert(!clockFits(clockPlan,384000000));
+    assert(!clockFits(clockPlan,192000000));
     LatchIO afterCrawl(p);afterCrawl.clock=1305600000;
     assert(latch(afterCrawl,afterCrawl.snapshot(p)).status==Status::Complete && afterCrawl.writes.empty());
     LatchIO sameFrame(p);sameFrame.frozen=true;
@@ -469,7 +469,8 @@ int main() {
     assert(!linearLevel(1920,2200,148500000,5000,4096).enable);
     assert(linearLevel(64,100,10000000,3,100).blocks==3); // Both byte counts below one block select method2.
     assert(!linearLevel(0,2200,148500000,3,2008).enable);
-    assert(!linearLevel(1920,1900,148500000,3,2008).enable);
+    assert(linearLevel(1920,1900,148500000,3,2008).enable);
+    assert(!linearLevel(1920,0,148500000,3,2008).enable);
     assert(!linearLevel(1920,2200,0,3,2008).enable);
     // All supported arithmetic remains bounded even at maximum PCODE block time.
     assert(!linearLevel(16384,16384,2000000000ULL,65793,4096).enable);

@@ -10698,8 +10698,8 @@ void XE::wrapAlderLakeNPipeWMSetup(IOService *controller,IOService *fb,OSObject 
 		// the original pipe calculation (distinct from plane WM computation).
 		auto crtc=params ? params : reinterpret_cast<uint8_t *>(path)+0x128;
 		const auto htotal=((Display13FBMemory::field<uint32_t>(crtc,0x10)>>16)&0x3FFF)+1;
-		auto adjust=reinterpret_cast<uint64_t (*)(void *,void *,void *,bool,void *)>(callbackXE->adlnAdjustPixelClock);
-		const auto pixel=adjust(controller,fb,path,true,crtc);
+		auto pixel=Display13FBMemory::field<uint64_t>(path,0x118);
+		if(Display13FBMemory::field<uint8_t>(fb,0x425C))pixel<<=1;
 		const auto value=Display13WM::pipeLineTime(htotal,pixel);
 		*reinterpret_cast<uint32_t *>(static_cast<uint8_t *>(crtc)+0x84)=value;
 		if(!value)adlnFault(c.watermarkFaulted,__LINE__);
@@ -10908,8 +10908,8 @@ Display13WM::Latch XE::adlnVerifyWMLatch(IOService *fb,uint64_t nativeHz,uint64_
 		uint64_t nowUs() {uint64_t t=0,ns=0;clock_get_uptime(&t);absolutetime_to_nanoseconds(t,&ns);return ns/1000;}
 		void delayUs(unsigned us) {IOSleep(us/1000);}
 	} io {c.map};
-	auto adjust=reinterpret_cast<uint64_t (*)(void *,void *,void *,bool,void *)>(callbackXE->adlnAdjustPixelClock);
-	const auto pipePixel=adjust(c.controller,fb,path,true,nullptr);
+	auto pipePixel=Display13FBMemory::field<uint64_t>(path,0x118);
+	if(Display13FBMemory::field<uint8_t>(fb,0x425C))pipePixel<<=1;
     const auto primaryRaw=Display13DBUF::hardwareRaw(c.dbuf,pipe,c.dbuf.pipe[pipe].primary);
     const auto cursorRaw=Display13DBUF::hardwareRaw(c.dbuf,pipe,c.dbuf.pipe[pipe].cursor);
     if(primaryRaw==UINT32_MAX || cursorRaw==UINT32_MAX) {result.status=Display13WM::Status::Input;return result;}
@@ -11715,11 +11715,17 @@ void XE::wrapAlderLakeNPlanarDBUFWrite(void *access,uint64_t reg,uint32_t value)
 		Display13WM::supportedRGBControl(Display13FBMemory::field<uint32_t>(plane,0x100)) && adlnWriterMappingBound();
 	if(callbackXE->display13FBDBUFHooksReady && associated && c.engineEnabled && !c.memoryFaulted && !c.clockFaulted &&
 		!c.bridge.state.faulted && !c.watermarkFaulted && !c.pipe[pipe].destroyingPath && !c.pipe[pipe].wmProgramming && !c.pipe[pipe].wmCommitting) {
-		Display13FBDBUFIO io {c.map};const auto range=Display13DBUF::hardwareRange(c.dbuf,pipe,value);
+		Display13FBDBUFIO io {c.map};
 		status=Display13DBUF::bindOffPipe(io,c.dbuf,pipe);
+		uint32_t effectiveValue=value;
+		if(status==Display13DBUF::Status::Complete && pipe==0 && !c.dbuf.joined && c.dbuf.selected==1U && value==0x03FF0028U)
+			effectiveValue=0x07FF0028U;
+		const auto range=Display13DBUF::hardwareRange(c.dbuf,pipe,effectiveValue);
 		if(status==Display13DBUF::Status::Complete)status=Display13DBUF::valid(range) ? Display13DBUF::preparePrimary(io,c.dbuf,range.start,range.end-1,pipe) : Display13DBUF::Status::Range;
 		if(status==Display13DBUF::Status::Complete) {
-			reinterpret_cast<void (*)(void *,uint64_t,uint32_t)>(callbackXE->adlnWMWrite32)(access,reg,value);
+			reinterpret_cast<void (*)(void *,uint64_t,uint32_t)>(callbackXE->adlnWMWrite32)(access,reg,effectiveValue);
+			if(effectiveValue!=value)memcpy(reinterpret_cast<uint8_t *>(plane)+0x10C,&effectiveValue,sizeof(effectiveValue));
+			record[2]=effectiveValue;
 			status=Display13DBUF::finishPrimary(io,c.dbuf,pipe);
 			if(status==Display13DBUF::Status::Complete) {
 				c.pipe[pipe].watermarkClockHz=0;c.pipe[pipe].wmPending|=1;c.pipe[pipe].wmProgram[0].status=Display13WM::Status::Unavailable;
