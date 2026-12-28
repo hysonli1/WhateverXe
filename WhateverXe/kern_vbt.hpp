@@ -147,7 +147,7 @@ inline bool samePanelFacts(const Ports::Panel &a,const Ports::Panel &b) {
 }
 // Optional panel facts must never weaken General Definitions admission or
 // make an unrelated malformed firmware tail reject usable connector facts.
-inline void panelFacts(const uint8_t *b,size_t header,size_t size,Ports &ports,const uint8_t *identity,uint16_t handle,Family family) {
+inline void panelFacts(const uint8_t *b,size_t header,size_t size,Ports &ports,const uint8_t *identity,uint16_t handle,Family family,const uint16_t *handles=nullptr) {
     const uint8_t *options=nullptr,*edp=nullptr,*power=nullptr,*backlight=nullptr;
     size_t optionsSize=0,edpSize=0,powerSize=0,backlightSize=0,ptrSize=0,dataSize=0;
     const uint8_t *ptr=nullptr,*data=nullptr;bool identityDuplicate=false;
@@ -169,15 +169,21 @@ inline void panelFacts(const uint8_t *b,size_t header,size_t size,Ports &ports,c
         if(b[at]==44){duplicate|=power!=nullptr;power=block;powerSize=n;}
         at+=3+n;
     }
-    if(duplicate || !options || optionsSize<(handle==0x80?2U:1U) ||
-       !edp || edpSize<212 || (ports.version>=232 && (!power || powerSize<56)))return;
-    unsigned internal=PortCount;
+    unsigned internal=PortCount,lfp1=PortCount,internalCount=0,lfp1Count=0;
     for(unsigned d=0;d<PortCount;++d)if((ports.present&(1U<<d)) &&
         ports.port[d].internal() && ports.port[d].dp()) {
-        if(internal!=PortCount)return; // no guessed panel/connector association
+        ++internalCount;
         internal=d;
+        if(handles && handles[d]==0x0008){++lfp1Count;lfp1=d;}
     }
-    if(internal==PortCount)return;
+    if(internalCount==0)return;
+    if(internalCount>1) {
+        if(lfp1Count!=1)return; // no guessed panel/connector association
+        internal=lfp1;
+        handle=0x0008;
+    }
+    if(duplicate || !options || optionsSize<(handle==0x80?2U:1U) ||
+       !edp || edpSize<212 || (ports.version>=232 && (!power || powerSize<56)))return;
     const auto requested=options[handle==0x80?1:0];
     if(requested>=16 && requested!=0xff)return;
     // Only a complete PNP search can establish a miss. Keep the shared
@@ -265,7 +271,7 @@ inline Ports parse(const void *data,size_t length,Family family,const uint8_t *i
     if(!children || childBytes<5)return r;
     const auto stride=children[4];
     if(stride<38 || stride>64 || (childBytes-5)%stride)return r;
-    const uint8_t *records[PortCount] {};uint16_t panelHandle=0;
+    const uint8_t *records[PortCount] {};uint16_t handles[PortCount] {};uint16_t panelHandle=0;
     uint32_t conflictingDDIs=0;
     uint32_t comboAUXClaims[2] {};
     // VBT AUX selector encodings, indexed by physical Tiger Lake Combo DDI.
@@ -288,7 +294,7 @@ inline Ports parse(const void *data,size_t length,Family family,const uint8_t *i
             conflictingDDIs|=1U<<d;
             continue;
         }
-        records[d]=c;if((type&0x1004)==0x1004)panelHandle=u16(c);
+        records[d]=c;handles[d]=u16(c);if((type&0x1004)==0x1004)panelHandle=u16(c);
         auto &q=r.port[d];q.type=type;q.dvo=c[16];q.ddc=c[19];q.aux=c[25];q.flags=c[23];q.capabilities=c[33];q.hdmiPreset=c[7]&31;
         r.present|=1U<<d;
         if(!q.fixedTMDS())r.ambiguous|=1U<<d;
@@ -306,7 +312,7 @@ inline Ports parse(const void *data,size_t length,Family family,const uint8_t *i
         r.status=Status::Conflict;
         return r;
     }
-    r.status=Status::Valid;panelFacts(b,bh,bs,r,identity,panelHandle,family);return r;
+    r.status=Status::Valid;panelFacts(b,bh,bs,r,identity,panelHandle,family,handles);return r;
 }
 // OpRegion acquisition descriptor, kept pure for malformed/overflow testing.
 struct Region {uint64_t address {};uint32_t bytes {},inlineBytes {};bool valid {};};
