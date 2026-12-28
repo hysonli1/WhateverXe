@@ -5555,7 +5555,7 @@ static Display13FBMemory::Readout display13FBInspectMemory(IOService *fb,bool bo
 	return Display13FBMemory::inspect(io,controller,controller->getMetaClass()->getClassSize(),
 		fb,fb->getMetaClass()->getClassSize(),aperture->getLength(),xelpMemory,bootScanout,display13FBExpectedOwner(controller),c.bridge.bootPort,
         c.bridge.bootPort>=3 ? &tc : nullptr,dp?&source:nullptr,
-        c.bootPanel,bootScanout && c.transcoders.dsi(0) ? &c.bootDSI : nullptr,c.clippedDSIBootSize);
+        c.bootPanel,bootScanout && c.transcoders.dsi(0) ? &c.bootDSI : nullptr,c.clippedDSIBootSize,dsiLogicalSurface(fb));
 }
 }
 
@@ -8260,7 +8260,7 @@ bool XE::display13TrainingPath(void *path,uint32_t &ddi,uint32_t &pipe) {
    Display13FBMemory::field<uint32_t>(path,0x3644)==1 &&
    !Display13FBMemory::field<uint32_t>(fb,0x49E8) && !Display13FBMemory::field<uint32_t>(fb,0x4A00) &&
    Display13FBMemory::associations(s->adlnTopologyController,0x1C20,fb,fb->getMetaClass()->getClassSize(),
-    display13FBExpectedOwner(s->adlnTopologyController),true);
+    display13FBExpectedOwner(s->adlnTopologyController),true,dsiLogicalSurface(fb));
   if(found){ddi=lease.ddi;pipe=lease.pipe;}break;
  }
  IORecursiveLockUnlock(s->tglPathPoolLock);return found;
@@ -9994,7 +9994,7 @@ bool XE::adlnFreeStoppedPipe(IOService *fb) {
     bool pinned=false;for(const auto &stored:display13FBSysMem.slot)if(stored.framebuffer==fb && stored.buffer)pinned=true;
     const bool noResource=controller && slot==0xFF && !surface && !pinned &&
         Display13FBMemory::bitmapValid(count,used,mask) &&
-        Display13FBMemory::associations(controller,0x1C20,fb,fb->getMetaClass()->getClassSize(),display13FBExpectedOwner(controller),true) &&
+        Display13FBMemory::associations(controller,0x1C20,fb,fb->getMetaClass()->getClassSize(),display13FBExpectedOwner(controller),true,dsiLogicalSurface(fb)) &&
         (pipe>=3 || (!__atomic_load_n(&c.pipe[pipe].publishedScanout,__ATOMIC_ACQUIRE) && !c.pipe[pipe].scanout.record));
     bool ready=pipe<3 && controller && callbackXE->display13FBLifecycleHooksReady && !c.memoryFaulted && !c.clockFaulted &&
         !c.bridge.state.faulted && !c.dbuf.faulted && !(c.dbuf.updating&(1U<<pipe)) &&

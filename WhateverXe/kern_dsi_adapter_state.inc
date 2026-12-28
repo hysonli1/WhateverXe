@@ -51,9 +51,22 @@ static bool dsiModeTarget(IOService *fb) {
     return fb && __atomic_load_n(&dsiFixedMode.framebuffer,__ATOMIC_ACQUIRE)==fb;
 }
 static uintptr_t dsiLogicalSurface(const void *fb) {
+    if(!fb)return 0;
     const auto &o=dsiFixedMode;
-    return fb && __atomic_load_n(&o.framebuffer,__ATOMIC_ACQUIRE)==fb ?
-        __atomic_load_n(&o.logical,__ATOMIC_ACQUIRE) : 0;
+    if(__atomic_load_n(&o.framebuffer,__ATOMIC_ACQUIRE)==fb)
+        return __atomic_load_n(&o.logical,__ATOMIC_ACQUIRE);
+    if(__atomic_load_n(&dsiPendingBacking.framebuffer,__ATOMIC_ACQUIRE)==fb)
+        return 0;
+    if(static_cast<const OSObject *>(fb)->getMetaClass()->getClassSize()<0x4B90)
+        return 0;
+    if(display13FBPower.transcoders.dsi(0) && Display13FBMemory::field<uint32_t>(fb,0x1DC)==0)
+        return 0;
+    const auto controller=Display13FBMemory::field<const void *>(fb,0x1D0);
+    if(controller && controller==display13FBPower.controller &&
+       Display13FBMemory::field<uintptr_t>(controller,0xC0)!=0 &&
+       (Display13FBMemory::field<uint32_t>(fb,0x4338)&0x30U)!=0)
+        return Display13FBMemory::field<uintptr_t>(fb,0x4340);
+    return 0;
 }
 static const XELP::DSI::AppleAdapter::Timing *dsiPresentation(uint32_t mode) {
     auto &o=dsiFixedMode;
