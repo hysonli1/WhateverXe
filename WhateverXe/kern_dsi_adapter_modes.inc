@@ -440,13 +440,22 @@ bool XE::wrapDSIValidateSource(IOService *fb,void *raw) {
     return result;
 }
 
-// The adopted DSI scanout is fixed-size. It has no panel-fitter resource
-// transaction, so let the donor select its existing GPU scaling path. Preserve
-// the real OS timing and transform; other framebuffer owners keep native policy.
+// The adopted DSI scanout is fixed-size. On Display 13 non-DSI outputs, Apple's
+// TGL (Display 12) donor lacks ADL-P PIPE_MISC2/PIPE_CHICKEN scaler workarounds
+// and 2-PPC fractional downscale headroom; route scaled modes to GPU scaling
+// while keeping native 1:1 (including sourceW/sourceH==0) on the direct path.
 bool XE::wrapDSIScalerSupport(void *scaler,uint32_t outputW,uint32_t outputH,
     uint32_t sourceW,uint32_t sourceH,uint64_t clock,uint32_t flags,bool format) {
     auto fb=scaler ? Display13FBMemory::field<IOService *>(scaler,0x10) : nullptr;
     if(dsiModeTarget(fb))return false;
+    if(callbackXE->display13FramebufferRequested && !callbackXE->adlnOutputWiring.dsi &&
+       fb && fb->getMetaClass()->getClassSize()>=0x4B90 &&
+       sourceW && sourceH && (sourceW!=outputW || sourceH!=outputH)) {
+        auto controller=Display13FBMemory::field<IOService *>(fb,0x1D0);
+        if(controller && (controller==display13FBPower.controller || controller==callbackXE->adlnTopologyController) &&
+           controller->getMetaClass()->getClassSize()>=0x1C20)
+            return false;
+    }
     return FunctionCast(wrapDSIScalerSupport,callbackXE->orgDSIScalerSupport)(
         scaler,outputW,outputH,sourceW,sourceH,clock,flags,format);
 }
