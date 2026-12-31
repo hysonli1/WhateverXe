@@ -860,3 +860,21 @@ harness: `c.lock` must be dropped before acquiring `c.workLoop` (canonical
 fail closed without leaking locks or references, and four semantic mutations
 must be rejected. Real IOKit scheduling, PCI D3->D0 resume timing, and physical
 panel wake require hardware validation.
+
+`tgl_noccs` and `tgl_noccs_native` cover the opt-in `-wex-noccs` workaround
+informed by `tsuchinaka/XePlus` and `Mou7s/WhateverXe@a838d444`, based on Intel
+Gen12/12.5 `RCU_MODE` (`0x14800`, bit 0 `CCS_ENABLE`, write-mask bit 16) and the
+pinned TGL donor's `EnableMultiContext` (bit 33 of `IntelAccelerator+0x1190`).
+The CPU job tests `installTGLNoCCS` opt-in gating (complete no-op without
+`-wex-noccs`), the exact two-byte patch (`0x27499..0x2749A`: `21 D8 -> 31 C0`),
+all 111 guarded byte flips (19-byte string, 52-byte enable block, 40-byte
+`RCU_MODE` block), symbol/size guard failures, pre/post-write rollback, and
+seven semantic mutations. The script also checks `prepareTGLAccelerator` /
+`finishTGLAccelerator` propagation into `TGLNoCCSReady` and
+`tglAcceleratorReady`. The native job replays those guards and rollback against
+the pinned `AppleIntelTGLGraphics` donor in RAM and executes the real x86-64
+donor producer (`populateAccelConfig`) and consumers (`start`,
+`initModeRegisters`, `newCLHardwareContext`, and
+`IGAccelCommandQueue::createHardwareContextIfNeeded`). Hardware forcewake, MMIO
+timing, scheduler lifecycle, and live GPU stability remain outside CPU
+execution and require hardware validation.
